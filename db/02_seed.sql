@@ -1,0 +1,66 @@
+INSERT INTO accounts (
+    account_id, email, password_hash, full_name, role, email_confirmed, is_logged_in, is_blocked
+) VALUES
+(
+    '11111111-1111-4111-8111-111111111104',
+    'admin@board.example',
+    'c775e7b757ede630cd0aa1113bd102661ab38829ca52a6422ab782862f268646',
+    'Admin System',
+    'ADMIN',
+    TRUE,
+    FALSE,
+    FALSE
+),
+(
+    '11111111-1111-4111-8111-111111111102',
+    'operator@board.example',
+    'c775e7b757ede630cd0aa1113bd102661ab38829ca52a6422ab782862f268646',
+    'Operator User',
+    'OPERATOR',
+    TRUE,
+    FALSE,
+    FALSE
+),
+(
+    '44444444-4444-4444-8444-444444444403',
+    'user@board.example',
+    'c775e7b757ede630cd0aa1113bd102661ab38829ca52a6422ab782862f268646',
+    'Ivanov Ivan',
+    'USER',
+    TRUE,
+    FALSE,
+    FALSE
+)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO boards (board_id, name) VALUES
+('66666666-6666-4666-8666-666666666601', 'Frontend')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO statuses (status_id, board_id, name, is_completed) VALUES
+('77777777-7777-4777-8777-777777777701', '66666666-6666-4666-8666-666666666601', 'To Do', FALSE),
+('77777777-7777-4777-8777-777777777702', '66666666-6666-4666-8666-666666666601', 'Done', TRUE)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO sprints (sprint_id, board_id, name) VALUES
+('88888888-8888-4888-8888-888888888801', '66666666-6666-4666-8666-666666666601', 'Sprint 1')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO tasks (task_id, status_id, sprint_id, assignee_id, name, description) VALUES
+(
+    '99999999-9999-4999-8999-999999999901',
+    '77777777-7777-4777-8777-777777777701',
+    '88888888-8888-4888-8888-888888888801',
+    '44444444-4444-4444-8444-444444444403',
+    'Layout page',
+    'Base layout'
+),
+(
+    '99999999-9999-4999-8999-999999999902',
+    '77777777-7777-4777-8777-777777777702',
+    '88888888-8888-4888-8888-888888888801',
+    '44444444-4444-4444-8444-444444444403',
+    'Setup routing',
+    'Main routes'
+)
+ON CONFLICT DO NOTHING;

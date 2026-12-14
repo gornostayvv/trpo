@@ -1,0 +1,1300 @@
+openapi: 3.1.0
+info:
+  title: Task Board API
+  description: >
+    REST API системы «Доска задач». Поддерживает управление учётными записями,
+    досками, статусами, спринтами, задачами и операторами, ролевую модель доступа
+    (USER, OPERATOR, ADMIN), проверку состояния аккаунта (403) и ограничение частоты
+    запросов (429).
+  version: 1.0.0
+
+components:
+  parameters:
+    XUserIdHeader:
+      name: X-User-Id
+      in: header
+      required: false
+      description: >
+        UUID активной учётной записи пользователя для идентификации и проверки прав.
+        Обязателен для защищённых и авторизованных операций.
+      schema:
+        type: string
+        format: uuid
+        nullable: true
+        example: "11111111-1111-4111-8111-111111111104"
+    BoardIdParam:
+      name: board_id
+      in: path
+      required: true
+      description: Уникальный идентификатор доски (UUID)
+      schema:
+        type: string
+        format: uuid
+    StatusIdParam:
+      name: status_id
+      in: path
+      required: true
+      description: Уникальный идентификатор статуса (UUID)
+      schema:
+        type: string
+        format: uuid
+    SprintIdParam:
+      name: sprint_id
+      in: path
+      required: true
+      description: Уникальный идентификатор спринта (UUID)
+      schema:
+        type: string
+        format: uuid
+    TaskIdParam:
+      name: task_id
+      in: path
+      required: true
+      description: Уникальный идентификатор задачи (UUID)
+      schema:
+        type: string
+        format: uuid
+
+  schemas:
+    ErrorDetail:
+      type: object
+      description: Детализация ошибки (например, поле и пояснение)
+      properties:
+        field:
+          type: string
+          description: Поле запроса или заголовок, вызвавший ошибку
+        message:
+          type: string
+          description: Текстовое описание проблемы
+    ErrorBody:
+      type: object
+      required:
+        - code
+        - message
+        - details
+      description: Внутренний объект ошибки
+      properties:
+        code:
+          type: string
+          description: Машиночитаемый код ошибки (например, VALIDATION_ERROR, UNAUTHORIZED, FORBIDDEN, NOT_FOUND, CONFLICT, TOO_MANY_REQUESTS)
+        message:
+          type: string
+          description: Человекочитаемое сообщение об ошибке
+        details:
+          type: array
+          description: Список уточняющих деталей ошибки
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      description: Стандартный формат ответа при ошибке API или middleware
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+    HTTPValidationError:
+      type: object
+      description: Ошибка валидации параметров или тела запроса FastAPI/Pydantic
+      properties:
+        detail:
+          type: array
+          description: Список ошибок валидации
+          items:
+            $ref: "#/components/schemas/ValidationError"
+    ValidationError:
+      type: object
+      required:
+        - loc
+        - msg
+        - type
+      properties:
+        loc:
+          type: array
+          description: Путь до проблемного поля
+          items:
+            anyOf:
+              - type: string
+              - type: integer
+        msg:
+          type: string
+          description: Сообщение валидатора
+        type:
+          type: string
+          description: Тип ошибки валидации
+        input:
+          description: Переданное значение
+        ctx:
+          type: object
+          description: Контекст ошибки
+
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+        - fullName
+      description: Данные для регистрации пользователя (роль USER)
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Электронная почта пользователя
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Пароль пользователя (от 8 символов)
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Полное имя пользователя
+    ConfirmEmailRequest:
+      type: object
+      required:
+        - email
+      description: Данные для подтверждения электронной почты
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Электронная почта аккаунта
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      description: Учётные данные для входа в систему
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Электронная почта аккаунта
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Пароль аккаунта
+    PasswordResetRequest:
+      type: object
+      required:
+        - email
+        - newPassword
+      description: Данные для сброса/смены пароля
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Электронная почта аккаунта
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Новый пароль (от 8 символов)
+    BoardPayload:
+      type: object
+      required:
+        - name
+      description: Данные доски для создания или переименования
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Название доски
+    NamePayload:
+      type: object
+      required:
+        - name
+      description: Данные с названием для статуса или спринта
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Название статуса или спринта
+    OperatorCreateRequest:
+      type: object
+      required:
+        - email
+        - password
+      description: Данные для создания учётной записи оператора (роль OPERATOR)
+      properties:
+        email:
+          type: string
+          minLength: 1
+          maxLength: 320
+          description: Электронная почта оператора
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Пароль оператора (от 8 символов)
+        fullName:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Полное имя оператора (опционально)
+    TaskCreateRequest:
+      type: object
+      required:
+        - statusId
+        - name
+      description: Данные для создания задачи
+      properties:
+        statusId:
+          type: string
+          format: uuid
+          minLength: 1
+          description: Идентификатор статуса (UUID)
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Название задачи
+    TaskUpdateRequest:
+      type: object
+      required:
+        - name
+      description: Данные для обновления задачи
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Новое название задачи
+        description:
+          type: string
+          maxLength: 2000
+          nullable: true
+          description: Описание задачи (опционально)
+    TaskAssigneeRequest:
+      type: object
+      required:
+        - assigneeId
+      description: Данные для назначения исполнителя задачи
+      properties:
+        assigneeId:
+          type: string
+          format: uuid
+          minLength: 1
+          description: Идентификатор исполнителя (UUID)
+    TaskStatusRequest:
+      type: object
+      required:
+        - statusId
+      description: Данные для перевода задачи в другой статус
+      properties:
+        statusId:
+          type: string
+          format: uuid
+          minLength: 1
+          description: Идентификатор нового статуса (UUID)
+    TaskSprintRequest:
+      type: object
+      required:
+        - sprintId
+      description: Данные для привязки задачи к спринту
+      properties:
+        sprintId:
+          type: string
+          format: uuid
+          minLength: 1
+          description: Идентификатор спринта (UUID)
+
+    AccountResponse:
+      type: object
+      description: Профиль учётной записи
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          description: Уникальный идентификатор аккаунта
+        email:
+          type: string
+          description: Электронная почта
+        fullName:
+          type: string
+          nullable: true
+          description: Полное имя
+        role:
+          type: string
+          enum: [USER, OPERATOR, ADMIN]
+          description: Роль пользователя в системе
+        emailConfirmed:
+          type: boolean
+          description: Признак подтверждения email
+        isLoggedIn:
+          type: boolean
+          description: Признак активной сессии входа
+        isBlocked:
+          type: boolean
+          description: Признак блокировки аккаунта
+    BoardResponse:
+      type: object
+      description: Информация о доске задач
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор доски
+        name:
+          type: string
+          description: Название доски
+    CompletionResponse:
+      type: object
+      description: Метрика выполнения задач
+      properties:
+        totalTasks:
+          type: integer
+          description: Общее количество задач
+        completedTasks:
+          type: integer
+          description: Количество выполненных задач
+        completionPercent:
+          type: number
+          format: float
+          description: Процент выполнения задач
+    StatusResponse:
+      type: object
+      description: Информация о статусе задачи
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор статуса
+        boardId:
+          type: string
+          format: uuid
+          description: Идентификатор доски
+        name:
+          type: string
+          description: Название статуса
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Время последнего обновления
+    StatusShareResponse:
+      type: object
+      description: Доля задач в указанном статусе от всех задач доски
+      properties:
+        statusId:
+          type: string
+          format: uuid
+          description: Идентификатор статуса
+        statusTasksCount:
+          type: integer
+          description: Количество задач в данном статусе
+        totalBoardTasksCount:
+          type: integer
+          description: Общее количество задач на доске
+        sharePercent:
+          type: number
+          format: float
+          description: Доля задач в процентах
+    SprintResponse:
+      type: object
+      description: Информация о спринте
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор спринта
+        boardId:
+          type: string
+          format: uuid
+          description: Идентификатор доски
+        name:
+          type: string
+          description: Название спринта
+    TaskResponse:
+      type: object
+      description: Подробная информация о задаче
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Идентификатор задачи
+        name:
+          type: string
+          description: Название задачи
+        description:
+          type: string
+          nullable: true
+          description: Описание задачи
+        statusId:
+          type: string
+          format: uuid
+          description: Идентификатор статуса
+        sprintId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Идентификатор спринта
+        assigneeId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Идентификатор исполнителя
+
+  responses:
+    BadRequest400:
+      description: Некорректные входные данные или нарушено бизнес-правило
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized401:
+      description: Требуется авторизация (отсутствует или невалиден заголовок X-User-Id либо сессия неактивна)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden403:
+      description: Доступ запрещён (недостаточно прав роли, аккаунт заблокирован, email не подтверждён или действие недоступно для уже вошедшего пользователя)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound404:
+      description: Запрашиваемый ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict409:
+      description: Конфликт уникальности или состояния ресурса (например, дубликат сущности или задачи)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unprocessable422:
+      description: Ошибка валидации схемы запроса
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/HTTPValidationError"
+    TooManyRequests429:
+      description: Превышен лимит запросов (RateLimitMiddleware)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth & Accounts]
+      summary: Регистрация нового пользователя
+      operationId: register_api_v1_auth_register_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Пользователь успешно зарегистрирован
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/auth/confirm-email:
+    post:
+      tags: [Auth & Accounts]
+      summary: Подтверждение email учётной записи
+      operationId: confirm_email_api_v1_auth_confirm_email_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmEmailRequest"
+      responses:
+        "200":
+          description: Email успешно подтверждён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth & Accounts]
+      summary: Вход в учётную запись
+      operationId: login_api_v1_auth_login_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Успешный вход в систему
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/auth/password-reset:
+    post:
+      tags: [Auth & Accounts]
+      summary: Сброс и обновление пароля
+      operationId: password_reset_api_v1_auth_password_reset_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequest"
+      responses:
+        "200":
+          description: Пароль успешно обновлён
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Подтверждение обновления пароля
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth & Accounts]
+      summary: Выход из учётной записи
+      operationId: logout_api_v1_auth_logout_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Успешный выход из системы
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Подтверждение завершения сессии
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/account:
+    get:
+      tags: [Auth & Accounts]
+      summary: Получение профиля текущего пользователя
+      operationId: get_account_api_v1_account_get
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Данные текущего аккаунта
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/boards:
+    get:
+      tags: [Boards]
+      summary: Получение списка всех досок
+      operationId: list_boards_api_v1_boards_get
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Список досок
+          content:
+            application/json:
+              schema:
+                type: array
+                description: Массив досок задач
+                items:
+                  $ref: "#/components/schemas/BoardResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+    post:
+      tags: [Boards]
+      summary: Создание новой доски (только ADMIN)
+      operationId: create_board_api_v1_boards_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardPayload"
+      responses:
+        "201":
+          description: Доска создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/boards/{board_id}:
+    patch:
+      tags: [Boards]
+      summary: Изменение названия доски (только ADMIN)
+      operationId: update_board_api_v1_boards__board_id__patch
+      parameters:
+        - $ref: "#/components/parameters/BoardIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BoardPayload"
+      responses:
+        "200":
+          description: Название доски обновлено
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BoardResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+    delete:
+      tags: [Boards]
+      summary: Удаление доски (только ADMIN)
+      operationId: delete_board_api_v1_boards__board_id__delete
+      parameters:
+        - $ref: "#/components/parameters/BoardIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Доска удалена
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Подтверждение удаления доски
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/boards/{board_id}/completion:
+    get:
+      tags: [Boards]
+      summary: Процент выполнения задач на доске
+      operationId: board_completion_api_v1_boards__board_id__completion_get
+      parameters:
+        - $ref: "#/components/parameters/BoardIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Статистика выполнения задач по доске
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompletionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/boards/{board_id}/statuses:
+    post:
+      tags: [Statuses & Sprints]
+      summary: Создание статуса на доске (OPERATOR, ADMIN)
+      operationId: create_status_api_v1_boards__board_id__statuses_post
+      parameters:
+        - $ref: "#/components/parameters/BoardIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NamePayload"
+      responses:
+        "201":
+          description: Статус создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/statuses/{status_id}:
+    patch:
+      tags: [Statuses & Sprints]
+      summary: Изменение названия статуса (OPERATOR, ADMIN)
+      operationId: update_status_api_v1_statuses__status_id__patch
+      parameters:
+        - $ref: "#/components/parameters/StatusIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NamePayload"
+      responses:
+        "200":
+          description: Статус обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+    delete:
+      tags: [Statuses & Sprints]
+      summary: Удаление статуса (OPERATOR, ADMIN)
+      operationId: delete_status_api_v1_statuses__status_id__delete
+      parameters:
+        - $ref: "#/components/parameters/StatusIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Статус удалён
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Подтверждение удаления статуса
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/statuses/{status_id}/share:
+    get:
+      tags: [Statuses & Sprints]
+      summary: Доля задач в статусе от всех задач доски
+      operationId: status_share_api_v1_statuses__status_id__share_get
+      parameters:
+        - $ref: "#/components/parameters/StatusIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Доля задач в статусе
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusShareResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/boards/{board_id}/sprints:
+    post:
+      tags: [Statuses & Sprints]
+      summary: Создание спринта на доске (OPERATOR, ADMIN)
+      operationId: create_sprint_api_v1_boards__board_id__sprints_post
+      parameters:
+        - $ref: "#/components/parameters/BoardIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NamePayload"
+      responses:
+        "201":
+          description: Спринт создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SprintResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/sprints/{sprint_id}:
+    delete:
+      tags: [Statuses & Sprints]
+      summary: Удаление спринта (OPERATOR, ADMIN)
+      operationId: delete_sprint_api_v1_sprints__sprint_id__delete
+      parameters:
+        - $ref: "#/components/parameters/SprintIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Спринт удалён
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Подтверждение удаления спринта
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/sprints/{sprint_id}/completion:
+    get:
+      tags: [Statuses & Sprints]
+      summary: Процент выполнения задач в спринте
+      operationId: sprint_completion_api_v1_sprints__sprint_id__completion_get
+      parameters:
+        - $ref: "#/components/parameters/SprintIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Статистика выполнения задач в спринте
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CompletionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/tasks:
+    post:
+      tags: [Tasks]
+      summary: Создание задачи (OPERATOR, ADMIN)
+      operationId: create_task_api_v1_tasks_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskCreateRequest"
+      responses:
+        "201":
+          description: Задача создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/tasks/{task_id}:
+    get:
+      tags: [Tasks]
+      summary: Получение подробной информации о задаче
+      operationId: get_task_api_v1_tasks__task_id__get
+      parameters:
+        - $ref: "#/components/parameters/TaskIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Данные задачи
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+    patch:
+      tags: [Tasks]
+      summary: Редактирование названия и описания задачи (OPERATOR, ADMIN)
+      operationId: update_task_api_v1_tasks__task_id__patch
+      parameters:
+        - $ref: "#/components/parameters/TaskIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdateRequest"
+      responses:
+        "200":
+          description: Задача обновлена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+    delete:
+      tags: [Tasks]
+      summary: Удаление задачи (OPERATOR, ADMIN)
+      operationId: delete_task_api_v1_tasks__task_id__delete
+      parameters:
+        - $ref: "#/components/parameters/TaskIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Задача удалена
+          content:
+            application/json:
+              schema:
+                type: object
+                description: Подтверждение удаления задачи
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/tasks/{task_id}/assignee:
+    patch:
+      tags: [Tasks]
+      summary: Назначение исполнителя задачи (OPERATOR, ADMIN)
+      operationId: assign_task_api_v1_tasks__task_id__assignee_patch
+      parameters:
+        - $ref: "#/components/parameters/TaskIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskAssigneeRequest"
+      responses:
+        "200":
+          description: Исполнитель назначен
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/tasks/{task_id}/status:
+    patch:
+      tags: [Tasks]
+      summary: Перевод задачи в другой статус (любой авторизованный пользователь)
+      operationId: change_task_status_api_v1_tasks__task_id__status_patch
+      parameters:
+        - $ref: "#/components/parameters/TaskIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskStatusRequest"
+      responses:
+        "200":
+          description: Статус задачи изменён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/tasks/{task_id}/sprint:
+    patch:
+      tags: [Tasks]
+      summary: Привязка задачи к спринту (OPERATOR, ADMIN)
+      operationId: assign_task_sprint_api_v1_tasks__task_id__sprint_patch
+      parameters:
+        - $ref: "#/components/parameters/TaskIdParam"
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskSprintRequest"
+      responses:
+        "200":
+          description: Спринт задачи обновлён
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "404":
+          $ref: "#/components/responses/NotFound404"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+
+  /api/v1/operators:
+    get:
+      tags: [Operators]
+      summary: Получение списка операторов
+      operationId: list_operators_api_v1_operators_get
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      responses:
+        "200":
+          description: Список учётных записей операторов
+          content:
+            application/json:
+              schema:
+                type: array
+                description: Массив операторов
+                items:
+                  $ref: "#/components/schemas/AccountResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
+    post:
+      tags: [Operators]
+      summary: Создание учётной записи оператора (только ADMIN)
+      operationId: create_operator_api_v1_operators_post
+      parameters:
+        - $ref: "#/components/parameters/XUserIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OperatorCreateRequest"
+      responses:
+        "201":
+          description: Оператор создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest400"
+        "401":
+          $ref: "#/components/responses/Unauthorized401"
+        "403":
+          $ref: "#/components/responses/Forbidden403"
+        "409":
+          $ref: "#/components/responses/Conflict409"
+        "422":
+          $ref: "#/components/responses/Unprocessable422"
+        "429":
+          $ref: "#/components/responses/TooManyRequests429"
